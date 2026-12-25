@@ -12,6 +12,7 @@ deployed rule instead of leaving the old one alongside it.
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -154,12 +155,17 @@ def reconcile(dest):
 
 
 def main():
-    changed = reconcile(DEST)
+    try:
+        changed = reconcile(DEST)
+    except (OSError, ValueError) as exc:
+        print(f"reconcile: {exc}", file=sys.stderr)
+        return 1
     if changed:
         print(f"OpenCode config updated in {DEST}: {', '.join(changed)}.")
     else:
         print(f"OpenCode config already in sync in {DEST}.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

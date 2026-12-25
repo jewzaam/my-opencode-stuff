@@ -250,6 +250,12 @@ export function splitSegments(command) {
   };
   for (let index = 0; index < command.length; index += 1) {
     const char = command[index];
+    // A backslash escapes the next character, except inside single quotes.
+    if (char === "\\" && quote !== "'") {
+      current += char + (command[index + 1] ?? "");
+      index += 1;
+      continue;
+    }
     if (quote) {
       if (char === quote) quote = null;
       current += char;
@@ -290,8 +296,8 @@ export function splitSegments(command) {
   return segments.map((segment) => segment.trim()).filter(Boolean);
 }
 
-// ponytail: non-nested substitution only; a nested `$()` is still evaluated as
-// part of its outer segment. Upgrade to a real parser if that matters.
+// Non-nested substitution only; shellProblem rejects nested `$()`, escaped
+// nested backticks and `>(`, so nothing is hidden from the per-segment check.
 export function substitutions(text) {
   const found = [];
   for (const pattern of [/\$\(([^()]*)\)/g, /`([^`]*)`/g]) {
@@ -341,13 +347,36 @@ export function chainVerdicts(command, rules, policies) {
   };
 }
 
+function hasNestedSubstitution(command) {
+  // Stack of open parens: "s" for `$(`, "a" for `$((` arithmetic, "p" other.
+  const stack = [];
+  for (let index = 0; index < command.length; index += 1) {
+    if (command.startsWith("$((", index)) {
+      stack.push("a", "a");
+      index += 2;
+    } else if (command.startsWith("$(", index)) {
+      if (stack.includes("s")) return true;
+      stack.push("s");
+      index += 1;
+    } else if (command[index] === "(") {
+      stack.push("p");
+    } else if (command[index] === ")") {
+      stack.pop();
+    }
+  }
+  return command.includes("\\`");
+}
+
 export function shellProblem(command) {
   if (typeof command !== "string") return null;
   if (command.includes("<<")) {
     return "heredoc is not allowed; it hides chained commands";
   }
-  if (command.includes("<(")) {
+  if (command.includes("<(") || command.includes(">(")) {
     return "process substitution is not allowed";
+  }
+  if (hasNestedSubstitution(command)) {
+    return "nested command substitution is not allowed";
   }
   for (const segment of splitSegments(command)) {
     const first = segment.split(/\s+/)[0] || "";
@@ -387,8 +416,9 @@ export function run(module, payload) {
   if (result.error || result.status !== 0) {
     const detail =
       result.error?.message || result.stderr || `exit ${result.status}`;
-    if (!warnedModules.has(module)) {
-      warnedModules.add(module);
+    const warnKey = `${module}|${detail}`;
+    if (!warnedModules.has(warnKey)) {
+      warnedModules.add(warnKey);
       console.error(`[harness-guards] ${module} unavailable: ${detail}`);
     }
     throw new GuardUnavailable(`${module} unavailable: ${detail}`);

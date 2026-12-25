@@ -60,11 +60,20 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _redact(url: str) -> str:
+    """Drop any user:password@ part so credentials never reach an error message."""
+    parts = urllib.parse.urlsplit(url.strip())
+    netloc = parts.netloc.rpartition("@")[2]
+    return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, parts.query, ""))
+
+
 def models_url(base_url: str) -> str:
     """Build the model-list URL from an OpenAI-compatible base URL."""
     parts = urllib.parse.urlsplit(base_url.strip())
     if not parts.scheme or not parts.netloc:
-        raise RefreshError(f"Not an absolute URL: {base_url!r}")
+        raise RefreshError(f"Not an absolute URL: {_redact(base_url)!r}")
+    if parts.scheme not in ("http", "https"):
+        raise RefreshError(f"Unsupported URL scheme {parts.scheme!r}: {_redact(base_url)!r}")
 
     path = parts.path.rstrip("/")
     if not path.endswith("/v1"):
@@ -104,13 +113,13 @@ def fetch_models(url: str, *, headers: dict[str, str], timeout: float) -> list[A
         with opener.open(request, timeout=timeout) as response:
             payload = json.load(response)
     except urllib.error.HTTPError as error:
-        raise RefreshError(f"Provider returned HTTP {error.code} for {url}") from error
+        raise RefreshError(f"Provider returned HTTP {error.code} for {_redact(url)}") from error
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
-        raise RefreshError(f"Could not read models from {url}: {error}") from error
+        raise RefreshError(f"Could not read models from {_redact(url)}: {error}") from error
 
     data = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(data, list):
-        raise RefreshError(f"Provider response has no data array: {url}")
+        raise RefreshError(f"Provider response has no data array: {_redact(url)}")
     return data
 
 
@@ -589,6 +598,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.output:
             result = fragment(args.provider, models, shape=args.shape)
             destination = args.output
+            if destination.exists() and _has_comments(destination):
+                raise RefreshError(
+                    f"{destination} carries // comments that a rewrite would "
+                    "drop; remove it or merge the fragment by hand"
+                )
         else:
             if _has_comments(config_path):
                 raise RefreshError(

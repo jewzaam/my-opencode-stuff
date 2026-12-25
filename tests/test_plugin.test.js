@@ -581,3 +581,16 @@ test("registered hooks block commands, paths, patches, and permissions", async (
   assert.equal(event.effect, "deny");
   assert.match(event.message, /BLOCKED: git push/);
 });
+
+test("escaped quotes do not hide chain operators", () => {
+  assert.deepEqual(splitSegments("echo \\' ; rm x"), ["echo \\'", "rm x"]);
+  assert.deepEqual(splitSegments('echo "a\\"b"; rm x'), ['echo "a\\"b"', "rm x"]);
+  assert.deepEqual(splitSegments("echo 'a\\' ; rm x"), ["echo 'a\\'", "rm x"]);
+});
+
+test("nested and output substitutions are rejected", () => {
+  assert.match(shellProblem("echo $(a $(rm x))"), /nested/);
+  assert.match(shellProblem("echo `a \\`rm x\\``"), /nested/);
+  assert.match(shellProblem("tee >(sh)"), /process substitution/);
+  assert.equal(shellProblem("echo $(date) $(pwd) $((1+2))"), null);
+});
