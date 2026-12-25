@@ -585,5 +585,29 @@ class TestFragments(unittest.TestCase):
         self.assertEqual(resolve_policy(policies, "shell:semgrep scan ."), "deny")
 
 
+class TestGitOutputDeny(unittest.TestCase):
+    def test_output_flag_is_denied(self):
+        rules = desired_config(FRAGMENTS)["permissions"]
+        for command in ("git diff --output=/tmp/x", "git log -p --output /tmp/x", "git show --output=x HEAD"):
+            self.assertEqual(resolve(rules, "shell", command), "deny", command)
+        self.assertEqual(resolve(rules, "shell", "git diff --stat"), "allow")
+
+
+class TestMainErrors(unittest.TestCase):
+    def test_invalid_live_config_returns_one(self):
+        import io
+        from contextlib import redirect_stderr
+        from unittest import mock
+
+        from scripts import reconcile as module
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "opencode.json").write_text("{bad", encoding="utf-8")
+            buffer = io.StringIO()
+            with mock.patch.object(module, "DEST", Path(tmp)), redirect_stderr(buffer):
+                self.assertEqual(module.main(), 1)
+            self.assertIn("invalid JSON", buffer.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

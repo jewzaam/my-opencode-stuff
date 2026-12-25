@@ -17,6 +17,10 @@
     { "action": "shell", "resource": "git reflog expire *", "effect": "deny" },
     { "action": "shell", "resource": "git gc *--prune=now*", "effect": "deny" },
     { "action": "shell", "resource": "git checkout *", "effect": "deny" },
+    // --output writes the diff/log/show result to an arbitrary file.
+    { "action": "shell", "resource": "git diff *--output*", "effect": "deny" },
+    { "action": "shell", "resource": "git log *--output*", "effect": "deny" },
+    { "action": "shell", "resource": "git show *--output*", "effect": "deny" },
     { "action": "shell", "resource": "git commit", "effect": "deny" },
     { "action": "shell", "resource": "git commit *", "effect": "deny" },
     { "action": "shell", "resource": "git stash", "effect": "deny" },
@@ -69,6 +73,9 @@
   ],
   "policies": [
     // Mirrors the shell denies above. tests/test_reconcile.py pins the parity.
+    { "action": "tool.use", "resource": "shell:git diff *--output*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git log *--output*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git show *--output*", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git add *", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git push *", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git pull *", "effect": "deny" },

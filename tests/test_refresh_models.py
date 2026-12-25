@@ -635,5 +635,32 @@ class TestMain(unittest.TestCase):
         self.assertIn("// a comment", self.config.read_text())
 
 
+class TestUrlSafety(unittest.TestCase):
+    def test_rejects_non_http_scheme(self):
+        with self.assertRaises(RefreshError):
+            models_url("file:///etc/passwd")
+
+    def test_error_message_hides_userinfo(self):
+        with self.assertRaises(RefreshError) as ctx:
+            models_url("ftp://user:hunter2@provider.example")
+        self.assertNotIn("hunter2", str(ctx.exception))
+
+
+class TestOutputCommentGuard(unittest.TestCase):
+    def test_refuses_to_overwrite_commented_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "15-models.json"
+            output.write_text("// keep me" + chr(10) + "{}" + chr(10))
+            with mock.patch(
+                "scripts.refresh_models.fetch_models", return_value=[{"id": "model-1"}]
+            ), mock.patch("scripts.refresh_models.fetch_catalog", return_value={}):
+                with redirect_stderr(io.StringIO()) as buffer:
+                    result = main(
+                        ["--provider", "p", "--url", "https://x", "--token", "t", "--output", str(output)]
+                    )
+            self.assertEqual(result, 1)
+            self.assertIn("// keep me", output.read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
